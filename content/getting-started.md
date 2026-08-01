@@ -32,73 +32,78 @@ fuse --version
 Create a file called `hello.fuse`:
 
 {{< fuse >}}
-fun main() -> i32
+fun main() -> IO[Unit]
     print("Hello from Fuse!\n")
-    0
 {{< /fuse >}}
 
-Every Fuse program has a `main` function that returns an `i32` exit code. The `print` function writes to standard output. The last expression is the return value.
+Every Fuse program has a `main` function. `print` does not write to the terminal when you call it. It returns an `IO[Unit]`, a value that *describes* the write. Returning that value from `main` is what performs it, and the program exits with status `0`.
 
-## Check and compile
-
-You can check your program for type errors without compiling:
+## Run it
 
 ```
-fuse check hello.fuse
+fuse run hello.fuse
 ```
-
-To compile to a native executable:
-
-```
-fuse build hello.fuse
-```
-
-This produces `hello.out`, a native binary. Run it:
-
-```
-./hello.out
-```
-
-You should see:
 
 ```
 Hello from Fuse!
 ```
 
+`fuse run` compiles the program, runs it with your terminal attached, and removes the binary and the intermediate GRIN file afterwards. Any extra arguments are forwarded to the program itself, and `fuse run` exits with the program's own exit code:
+
+```
+fuse run hello.fuse alpha beta
+```
+
+## Check without running
+
+To report type errors without producing a binary:
+
+```
+fuse check hello.fuse
+```
+
+On success it prints the inferred type of every binding to standard output and leaves no files behind.
+
+## Build a standalone binary
+
+```
+fuse build hello.fuse
+```
+
+This produces `hello`, a native executable named after the source with the extension removed, in the same directory. Run it like any other program:
+
+```
+./hello
+```
+
 ## A more complete example
 
-Create a file called `option.fuse` that shows off sum types, generics, pattern matching, and methods:
+Create a file called `numbers.fuse`. It uses sum types, generics, pattern matching, and methods, none of which need declaring, because they come from the standard library:
 
 {{< fuse >}}
-type Option[A]:
-    None
-    Some(A)
+fun describe(o: Option[i32]) -> str
+    match o:
+        Some(v) => "value: " + int_to_str(v)
+        None => "nothing"
 
-impl Option[A]:
-    fun map[B](self, f: A -> B) -> Option[B]
-        match self:
-            Some(v) => Some(f(v))
-            _ => None
-
-fun main() -> i32
-    let o = Some(5)
-    let o1 = o.map(a => a + 1)
-    match o1:
-        Some(v) => {
-            print(int_to_str(v))
-            0
-        }
-        None => 1
+fun main() -> IO[Unit]
+    let l = Cons(1, Cons(2, Cons(3, Nil)))
+    do:
+        _ <- print(describe(Some(l.length())) + "\n")
+        _ <- print(describe(None[i32]) + "\n")
+        ()
 {{< /fuse >}}
 
-Compile and run it:
-
 ```
-fuse build option.fuse
-./option.out
+fuse run numbers.fuse
 ```
 
-Output: `6`
+```
+value: 3
+nothing
+```
+
+`List`, `Option`, `Cons`, `Nil`, `Some`, `None`, and `length` all come from Fuse's standard library, which is always in scope. There is no import statement. The `do:` block sequences the two writes into a single action for `main` to return.
 
 ## Next steps
 

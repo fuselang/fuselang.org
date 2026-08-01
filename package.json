@@ -3,7 +3,10 @@
   "scripts": {
     "highlight": "node scripts/highlight.js",
     "build": "node scripts/highlight.js && hugo --minify",
-    "dev": "node scripts/highlight.js && hugo server"
+    "dev": "node scripts/highlight.js && hugo server",
+    "verify": "node scripts/verify-examples.js",
+    "verify:fast": "node scripts/verify-examples.js --check-only",
+    "verify:highlights": "node scripts/verify-examples.js --highlight-check"
   },
   "dependencies": {
     "tree-sitter": "^0.25.0",
