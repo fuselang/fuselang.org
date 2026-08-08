@@ -27,6 +27,12 @@ a {
   color: $color-link;
 }
 
+// Show literal operator characters in code, not ligature glyphs
+code, pre, .install-command {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
 img {
   max-width: 100%;
   height: auto;
