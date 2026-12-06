@@ -4,8 +4,8 @@ description: "A statically-typed functional language that compiles to native cod
 ---
 
 {{< fuse >}}
-trait Functor[A]:
-    fun map[B](self, f: A -> B) -> Self[B];
+trait Functor:
+    fun map[A, B](self: Self[A], f: A -> B) -> Self[B];
 
 impl List[A]:
     fun fold[A, B](l: List[A], z: B, f: (B, A) -> B) -> B
@@ -16,8 +16,8 @@ impl List[A]:
     fun sum(l: List[i32]) -> i32
         List::fold(l, 0, (a, b) => a + b)
 
-impl Functor[A] for List[A]:
-    fun map[B](self, f: A -> B) -> List[B]
+impl Functor for List:
+    fun map[A, B](self: List[A], f: A -> B) -> List[B]
         List::fold(self, Nil[B], (t, h) => Cons(f(h), t))
 
 fun fmap[A, B, F: Functor](f: A -> B, x: F[A]) -> F[B]

@@ -196,6 +196,8 @@ The type of a function is written with `->`:
 - `(i32, i32) -> i32` takes two `i32`s, returns an `i32`
 - `A -> B -> C` curried: takes `A`, returns a function `B -> C`
 
+Functions that take several parameters are curried: `fun sum(x: i32, y: i32) -> i32` has the type `i32 -> i32 -> i32`. [Partial application](#partial-application) builds on this.
+
 ## Pattern Matching
 
 Pattern matching is a core feature of Fuse, used to inspect and destructure values.
@@ -272,39 +274,28 @@ One definition of `first_or` serves both `List[i32]` and `List[str]`. In most ca
 Traits (also known as type classes) define shared behavior that types can implement. They enable ad-hoc polymorphism, allowing different types to provide their own implementations of the same interface.
 
 {{< fuse >}}
-trait Functor[A]:
-    fun map[B](self, f: A -> B) -> Self[B];
+trait Show:
+    fun show(self) -> str;
 {{< /fuse >}}
 
-Methods ending with `;` are **required** and must be provided by implementors. Use `impl Trait for Type` to provide an implementation. Because `impl` blocks are open, this example adds `fold_right` and `sum` to the standard library's `List` before implementing `Functor` for it:
+Methods ending with `;` are **required** and must be provided by implementors. `self` is the value the method is called on, and its type is `Self`, the type that implements the trait. Use `impl Trait for Type` to provide an implementation:
 
 {{< fuse >}}
-trait Functor[A]:
-    fun map[B](self, f: A -> B) -> Self[B];
+trait Show:
+    fun show(self) -> str;
 
-impl List[A]:
-    fun fold_right[A, B](as: List[A], z: B, f: (A, B) -> B) -> B
-        match as:
-            Cons(x, xs) => f(x, List::fold_right(xs, z, f))
-            Nil => z
+type Point:
+    x: i32
+    y: i32
 
-    fun sum(l: List[i32]) -> i32
-        List::fold_right(l, 0, (acc, b) => acc + b)
-
-impl Functor[A] for List[A]:
-    fun map[B](self, f: A -> B) -> List[B]
-        List::fold_right(self, Nil[B], (h, t) => Cons(f(h), t))
-
-fun fmap[A, B, F: Functor](f: A -> B, x: F[A]) -> F[B]
-    x.map(f)
+impl Show for Point:
+    fun show(self) -> str
+        "(" + int_to_str(self.x) + ", " + int_to_str(self.y) + ")"
 
 fun main() -> IO[Unit]
-    let l = Cons(1, Cons(2, Cons(3, Nil)))
-    let l1 = fmap(v => v + 1, l)
-    print(int_to_str(List::sum(l1)))
+    let p = Point(3, 4)
+    print(p.show() + "\n")
 {{< /fuse >}}
-
-`fmap` works on any type that implements `Functor`, not just `List`. `Self[B]` in the trait declaration stands for the implementing type applied to a new element type, which is what makes the abstraction possible.
 
 ### Default implementations
 
@@ -378,6 +369,109 @@ fun main() -> IO[Unit]
     print(int_to_str(add(2, 3)))
 {{< /fuse >}}
 
+### Generic types
+
+A trait can be implemented for every instantiation of a generic type at once. Name the type's parameters in the `impl` header, and they are in scope in each method:
+
+{{< fuse >}}
+trait Describe:
+    fun describe(self) -> str;
+
+impl Describe for Option[T]:
+    fun describe(self) -> str
+        match self:
+            Some(v) => "something"
+            None => "nothing"
+
+fun main() -> IO[Unit]
+    let full = Some(1)
+    let empty = None[str]
+    print(full.describe() + " and " + empty.describe() + "\n")
+{{< /fuse >}}
+
+One instance covers `Option[i32]`, `Option[str]`, and every other `Option[T]`. The type variables in the header must be distinct, and they cannot carry trait bounds.
+
+### Higher-kinded traits
+
+`Option` and `List` are not types on their own. They are **type constructors**: each needs an element type before it describes a value. A higher-kinded trait abstracts over the constructor itself, so one interface can cover every container that can be mapped over.
+
+In a trait, apply `Self` to a type argument to say that the implementor is a type constructor:
+
+{{< fuse >}}
+trait Functor:
+    fun map[A, B](self: Self[A], f: A -> B) -> Self[B];
+{{< /fuse >}}
+
+Fuse infers the **kind** of `Self` from how the methods use it. Here `Self` is always applied to one type, so `Functor` can only be implemented for a constructor that takes one type argument, a type of kind `* -> *`. In `Show` above, `Self` is never applied, so it stands for a complete type, of kind `*`. Every use of `Self` in a trait has to apply it to the same number of arguments.
+
+Since `self` is a container of `A`s here rather than a plain `Self`, its type is written out as `self: Self[A]`. The element types `A` and `B` belong to `map`, not to the trait, so every call picks its own.
+
+An instance names the constructor on its own: it is `List` that implements `Functor`, not `List[A]`. Because `impl` blocks are open, this example adds `fold_right` and `sum` to the standard library's `List` before implementing `Functor` for it:
+
+{{< fuse >}}
+trait Functor:
+    fun map[A, B](self: Self[A], f: A -> B) -> Self[B];
+
+impl List[A]:
+    fun fold_right[A, B](as: List[A], z: B, f: (A, B) -> B) -> B
+        match as:
+            Cons(x, xs) => f(x, List::fold_right(xs, z, f))
+            Nil => z
+
+    fun sum(l: List[i32]) -> i32
+        List::fold_right(l, 0, (acc, b) => acc + b)
+
+impl Functor for List:
+    fun map[A, B](self: List[A], f: A -> B) -> List[B]
+        List::fold_right(self, Nil[B], (h, t) => Cons(f(h), t))
+
+fun fmap[A, B, F: Functor](f: A -> B, x: F[A]) -> F[B]
+    x.map(f)
+
+fun main() -> IO[Unit]
+    let l = Cons(1, Cons(2, Cons(3, Nil)))
+    let l1 = fmap(v => v + 1, l)
+    print(int_to_str(List::sum(l1)))
+{{< /fuse >}}
+
+The bound `F: Functor` makes `F` a type constructor too, so `F[A]` and `F[B]` are the same container at two element types. `fmap` works on any type that implements `Functor`, not just `List`.
+
+The compiler checks the kind of every instance against the kind of its trait. Writing `impl Functor for List[A]` is rejected, because `List[A]` is already a complete type:
+
+```
+error[E0043]: trait `Functor` expects kind `* -> *`, but `List[A]` has kind `*`
+```
+
+The standard library's `Monad` is a higher-kinded trait of the same shape. [Do Notation](#do-notation) shows how to implement it for a type of your own.
+
+### Partially applied types
+
+A type with several parameters becomes a one-parameter constructor once all but its last argument are fixed. `Entry`, the record from [Records](#records), has kind `* -> * -> *`, one argument too many for `Functor`. `Entry[K]` has kind `* -> *`, so that is what the instance is written for:
+
+{{< fuse >}}
+trait Functor:
+    fun map[A, B](self: Self[A], f: A -> B) -> Self[B];
+
+type Entry[K, V]:
+    key: K
+    value: V
+
+impl Functor for Entry[K]:
+    fun map[A, B](self: Entry[K, A], f: A -> B) -> Entry[K, B]
+        Entry(self.key, f(self.value))
+
+fun fmap[A, B, F: Functor](f: A -> B, x: F[A]) -> F[B]
+    x.map(f)
+
+fun main() -> IO[Unit]
+    let e = Entry("width", 20)
+    let wider = e.map(v => v + 1)
+    let doubled = fmap(v => v * 2, wider)
+    print(doubled.key + ": " + int_to_str(doubled.value) + "\n")
+{{< /fuse >}}
+
+The key type `K` is named in the `impl` header and stays in scope in every method, while `map` changes only the value type. The direct call `e.map(...)` and the generic `fmap` both resolve to this instance, with `F` standing for `Entry[str]`.
+
 ## Higher-Order Functions
 
 In Fuse, functions are first-class values. They can be passed as arguments, returned from other functions, and stored in variables.
@@ -389,6 +483,51 @@ fun apply(x: i32, f: i32 -> i32) -> i32
 fun main() -> IO[Unit]
     print(int_to_str(apply(5, a => a + 1)))
 {{< /fuse >}}
+
+### Partial application
+
+Calling a function with fewer arguments than it declares does not fail. It returns a function that waits for the rest:
+
+{{< fuse >}}
+fun sum(x: i32, y: i32) -> i32
+    x + y
+
+fun main() -> IO[Unit]
+    let inc = sum(1)
+    print(int_to_str(inc(41)))
+{{< /fuse >}}
+
+`sum` has the type `i32 -> i32 -> i32`, so `sum(1)` is an `i32 -> i32`. Nothing is added until `inc` receives its second argument.
+
+A partial application is an ordinary function value. It can be passed wherever a function is expected, and the remaining arguments can arrive one at a time or several at once:
+
+{{< fuse >}}
+fun volume(w: i32, h: i32, d: i32) -> i32
+    w * h * d
+
+fun apply(x: i32, f: i32 -> i32) -> i32
+    f(x)
+
+fun main() -> IO[Unit]
+    let slab = volume(2)
+    let column = slab(3)
+    print(int_to_str(column(4)) + " " + int_to_str(apply(5, volume(2, 3))))
+{{< /fuse >}}
+
+`slab` is an `i32 -> i32 -> i32` and `column` an `i32 -> i32`. `volume(2, 3)` fixes two arguments in one call and hands `apply` the `i32 -> i32` it asks for. The arguments of a partial application are evaluated once, when it is created, not each time the resulting function is called.
+
+Generic functions can be partially applied as well:
+
+{{< fuse >}}
+fun first[A, B](x: A, y: B) -> A
+    x
+
+fun main() -> IO[Unit]
+    let f = first("fuse")
+    print(f(42))
+{{< /fuse >}}
+
+The first argument fixes `A` to `str`, and the call `f(42)` fixes `B` to `i32`. The remaining type parameters have to be settled inside the function that creates the partial application, as `B` is here.
 
 ### Closures
 
@@ -517,6 +656,47 @@ fun main() -> IO[Unit]
 {{< /fuse >}}
 
 The `<-` operator binds the value inside a monadic context. If any step produces `None`, the whole chain short-circuits to `None`. The final line is a plain value, which do notation lifts back into the monad.
+
+Your own types get do notation by implementing `Monad`. It is a [higher-kinded trait](#higher-kinded-traits), so the instance is written for the type constructor, here `Try`:
+
+{{< fuse >}}
+type Try[A]:
+    Failure(str)
+    Success(A)
+
+impl Monad for Try:
+    fun unit[A](a: A) -> Try[A]
+        Success(a)
+
+    fun flat_map[A, B](self: Try[A], f: A -> Try[B]) -> Try[B]
+        match self:
+            Success(v) => f(v)
+            Failure(e) => Failure(e)
+
+fun half(n: i32) -> Try[i32]
+    match n % 2 == 0:
+        true => Success(n / 2)
+        false => Failure(int_to_str(n) + " is odd")
+
+fun quarter(n: i32) -> Try[i32]
+    do:
+        h <- half(n)
+        q <- half(h)
+        q
+
+fun show(t: Try[i32]) -> str
+    match t:
+        Success(v) => "ok: " + int_to_str(v)
+        Failure(e) => "error: " + e
+
+fun main() -> IO[Unit]
+    do:
+        _ <- print(show(quarter(20)) + "\n")
+        _ <- print(show(quarter(10)) + "\n")
+        ()
+{{< /fuse >}}
+
+`quarter(20)` halves twice and succeeds. `quarter(10)` stops at the second step, and the `Failure` carries the reason out of the `do:` block.
 
 ## Input and Output
 
